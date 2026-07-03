@@ -1,0 +1,57 @@
+units		real
+boundary p p p
+
+atom_style	full
+bond_style      harmonic
+angle_style     harmonic
+pair_style	lj/cut/coul/long 8
+
+variable basename string OPC3
+variable TK equal 298.15  # Set molecule temp
+variable PBAR equal 1.0  # Set pressure
+
+read_data	${basename}.lammpsdata
+
+pair_modify     tail no
+kspace_style    pppm 1e-3
+
+neighbor 3.0 bin
+neigh_modify    delay 10 every 5 check yes
+timestep 2.0
+
+##Computes
+group WAT_O type 1
+compute O_msd WAT_O msd com yes 
+
+##Thermodyanamic Output
+thermo_style custom step ke pe etotal press vol temp c_O_msd[4]
+thermo 100                                            # Frequency of Thermodynamic Output
+thermo_modify flush yes
+
+##Minimisation Section
+dump 1 all custom 10000 ${basename}min.lammpstrj id x y z ix iy iz
+min_style       cg
+minimize        1.0e-3 1.0e-5 100 1000
+undump 1
+reset_timestep  0
+
+##Molecular Dynamics Section (Equilibration)
+dump 0 all custom 10000 ${basename}_equil.lammpstrj id x y z ix iy iz	# Trajectory Output
+velocity all create ${TK} 1111 dist gaussian				# generate initial velocities
+fix SHAKE all shake 1e-4 500 0 b 1 a 1
+fix 2 all nvt temp ${TK} ${TK} 100 #iso ${PBAR} ${PBAR} 1000 		# molecular dynamics parameters
+log log_${basename}_equil.lammps
+run 25000
+
+unfix 2
+undump 0
+uncompute O_msd
+compute O_msd WAT_O msd com yes
+reset_timestep  0
+
+## Moleuclar Dynamics Section (Production)
+dump 2 all custom 10000 ${basename}_production.lammpstrj id x y z ix iy iz
+fix 3 all npt temp ${TK} ${TK} 100 iso ${PBAR} ${PBAR} 1000
+log log_${basename}_production.lammps
+run 250000 
+
